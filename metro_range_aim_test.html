@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>METRO RANGE — Проверка на меткость</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#10151b;color:#f4f6f8;font-family:Arial,sans-serif;overflow:hidden}
+#wrap{height:100vh;display:flex;flex-direction:column}
+header{height:58px;background:#171f28;border-bottom:1px solid #34414d;display:flex;align-items:center;justify-content:space-between;padding:0 20px;gap:12px}
+.logo{font-weight:900;letter-spacing:2px;color:#e8c15a}.stats{display:flex;gap:22px;font-size:14px}.stats b{color:#e8c15a}
+#game{display:block;width:100%;height:calc(100vh - 118px);cursor:crosshair;background:#29343a}
+footer{height:60px;background:#171f28;border-top:1px solid #34414d;display:flex;align-items:center;justify-content:center;gap:18px;color:#b9c3cc;font-size:13px;flex-wrap:wrap}
+kbd{background:#303c47;border:1px solid #53616d;border-radius:4px;padding:4px 7px;color:white}
+#overlay{position:fixed;inset:58px 0 60px;background:#071018d9;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px}
+.panel{max-width:560px;background:#1a2530;border:1px solid #485867;border-radius:14px;padding:30px;box-shadow:0 18px 70px #0009}
+h1{margin:0 0 10px;font-size:32px;letter-spacing:1px}.gold{color:#e8c15a}.panel p{color:#c4cdd5;line-height:1.55}
+button{border:0;border-radius:7px;background:#e8c15a;color:#15191d;font-weight:800;padding:13px 24px;font-size:15px;cursor:pointer}button:hover{background:#f4d77e}
+#weapon{position:fixed;right:20px;bottom:78px;background:#111a22d9;padding:10px 14px;border:1px solid #51606c;border-radius:8px;font-size:13px}
+#toast{position:fixed;top:75px;left:50%;transform:translateX(-50%);color:#ffe28b;font-weight:bold;text-shadow:0 2px 5px #000;pointer-events:none}
+@media(max-width:700px){.stats{gap:8px;font-size:11px}header{padding:0 10px}.logo{font-size:12px}footer{font-size:11px;gap:8px}}
+</style>
+</head>
+<body>
+<div id="wrap">
+<header><div class="logo">METRO RANGE <span style="color:#fff;font-weight:400">/ AIM TEST</span></div>
+<div class="stats"><span>ОЧКИ: <b id="score">0</b></span><span>ВРЕМЯ: <b id="time">60</b></span><span>ПОПАДАНИЯ: <b id="hits">0</b></span><span>ТОЧНОСТЬ: <b id="acc">0%</b></span></div></header>
+<canvas id="game"></canvas>
+<footer><span><kbd>W A S D</kbd> движение</span><span><kbd>МЫШЬ</kbd> прицел</span><span><kbd>ЛКМ</kbd> импульс</span><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> смена режима</span><span><kbd>ESC</kbd> пауза</span></footer>
+</div>
+<div id="weapon">РЕЖИМ: <b id="weaponName">Импульс</b></div><div id="toast"></div>
+<div id="overlay"><div class="panel"><h1>ПРОВЕРКА НА <span class="gold">МЕТКОСТЬ</span></h1>
+<p>Добро пожаловать на городской тренировочный полигон. Попадай по светящимся игровым мишеням, набирай очки и следи за точностью.</p>
+<p><b>WASD</b> — перемещение · <b>мышь</b> — прицел · <b>ЛКМ</b> — запуск импульса<br>Клавиши <b>1–3</b> меняют режимы: одиночный, быстрый и усиленный.</p>
+<button id="start">НАЧАТЬ ИСПЫТАНИЕ</button></div></div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,score=0,hits=0,shots=0,time=60,running=false,paused=false,last=0,spawn=0,weapon=1,cool=0;
+let player={x:0,y:0},keys={},mouse={x:0,y:0},targets=[],particles=[],shotsFx=[];
+const modes=[{name:'Импульс',rate:260,points:100,speed:9},{name:'Очередь света',rate:115,points:65,speed:11},{name:'Точный заряд',rate:520,points:150,speed:14}];
+function resize(){const r=canvas.getBoundingClientRect();W=canvas.width=r.width*devicePixelRatio;H=canvas.height=r.height*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);W=r.width;H=r.height;player.x=W/2;player.y=H*.72}
+window.addEventListener('resize',resize);resize();
+function target(){let edge=Math.random()<.5?0:1;let x=edge?W*.58+Math.random()*W*.34:W*.08+Math.random()*W*.34;let y=H*.22+Math.random()*H*.43;let r=17+Math.random()*10;targets.push({x,y,r,phase:Math.random()*6,life:5+Math.random()*3,drift:(Math.random()-.5)*35})}
+function drawScene(dt){
+ ctx.clearRect(0,0,W,H);
+ let sky=ctx.createLinearGradient(0,0,0,H*.65);sky.addColorStop(0,'#52636b');sky.addColorStop(1,'#a1a18c');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H*.65);
+ // distant city silhouettes
+ ctx.fillStyle='#39474a';for(let i=0;i<15;i++){let x=i*W/13;let bw=W/18;let bh=55+(i*37%100);ctx.fillRect(x,H*.42-bh,bw,bh);ctx.fillStyle='#d2bd83';for(let j=0;j<3;j++)ctx.fillRect(x+8+j*9,H*.42-bh+12,4,6);ctx.fillStyle='#39474a'}
+ // range fence and ground
+ ctx.fillStyle='#59635c';ctx.fillRect(0,H*.49,W,H*.51);
+ ctx.fillStyle='#3d4945';ctx.beginPath();ctx.moveTo(W*.18,H*.49);ctx.lineTo(W*.82,H*.49);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='#89918a';ctx.lineWidth=2;for(let i=0;i<12;i++){let x=i*W/11;ctx.beginPath();ctx.moveTo(x,H*.49);ctx.lineTo(W/2+(x-W/2)*2.1,H);ctx.stroke()}
+ for(let i=0;i<7;i++){let y=H*.55+i*i*H*.009;ctx.strokeStyle='#68736a';ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ // barriers
+ for(let i=0;i<4;i++){let x=W*(.13+i*.22);ctx.fillStyle='#6b5140';ctx.fillRect(x,H*.68,75,24);ctx.fillStyle='#d7bd85';ctx.fillRect(x,H*.68,75,5)}
+ // targets
+ targets.forEach(t=>{t.phase+=dt*2;t.x+=Math.sin(t.phase)*t.drift*dt*.2;let pulse=1+Math.sin(t.phase*3)*.07;
+ ctx.save();ctx.translate(t.x,t.y);ctx.scale(pulse,pulse);
+ ctx.fillStyle='#172329';ctx.beginPath();ctx.arc(0,0,t.r+5,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#e3b94f';ctx.beginPath();ctx.arc(0,0,t.r,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#f6ead0';ctx.beginPath();ctx.arc(0,0,t.r*.68,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#d85d4d';ctx.beginPath();ctx.arc(0,0,t.r*.37,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(0,0,t.r*.12,0,Math.PI*2);ctx.fill();ctx.restore()});
+ // player silhouette
+ ctx.fillStyle='#17232a';ctx.beginPath();ctx.arc(player.x,player.y-28,13,0,Math.PI*2);ctx.fill();ctx.fillRect(player.x-12,player.y-17,24,39);
+ ctx.fillStyle='#d3b06b';ctx.fillRect(player.x-17,player.y+20,12,24);ctx.fillRect(player.x+5,player.y+20,12,24);
+ // effects
+ shotsFx=shotsFx.filter(s=>s.life>0);shotsFx.forEach(s=>{s.life-=dt;ctx.strokeStyle=`rgba(255,220,125,${Math.max(0,s.life*3)})`;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(s.tx,s.ty);ctx.stroke()});
+ particles=particles.filter(p=>p.life>0);particles.forEach(p=>{p.life-=dt;ctx.fillStyle=`rgba(255,218,115,${p.life})`;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill()});
+ // crosshair
+ ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(mouse.x,mouse.y,9,0,Math.PI*2);ctx.moveTo(mouse.x-16,mouse.y);ctx.lineTo(mouse.x-5,mouse.y);ctx.moveTo(mouse.x+5,mouse.y);ctx.lineTo(mouse.x+16,mouse.y);ctx.moveTo(mouse.x,mouse.y-16);ctx.lineTo(mouse.x,mouse.y-5);ctx.moveTo(mouse.x,mouse.y+5);ctx.lineTo(mouse.x,mouse.y+16);ctx.stroke();
+}
+function fire(){if(!running||paused||cool>0)return;shots++;let m=modes[weapon-1];cool=m.rate/1000;let idx=-1,best=1e9;
+ targets.forEach((t,i)=>{let d=Math.hypot(t.x-mouse.x,t.y-mouse.y);if(d<t.r+9&&d<best){best=d;idx=i}});
+ shotsFx.push({x:player.x,y:player.y-5,tx:mouse.x,ty:mouse.y,life:.16});
+ if(idx>=0){let t=targets.splice(idx,1)[0];hits++;score+=m.points;for(let i=0;i<12;i++)particles.push({x:t.x,y:t.y,r:2+Math.random()*3,life:.6+Math.random()*.4});toast('ПОПАДАНИЕ +' +m.points);target()}
+ updateStats();
+}
+function toast(s){$('toast').textContent=s;setTimeout(()=>{if($('toast').textContent===s)$('toast').textContent=''},700)}
+function updateStats(){$('score').textContent=score;$('hits').textContent=hits;$('acc').textContent=(shots?Math.round(hits/shots*100):0)+'%';$('time').textContent=Math.ceil(time)}
+function loop(ts){let dt=Math.min((ts-last)/1000||0,.04);last=ts;if(running&&!paused){time-=dt;cool=Math.max(0,cool-dt);spawn-=dt;targets.forEach(t=>t.life-=dt);targets=targets.filter(t=>t.life>0);if(spawn<=0&&targets.length<7){target();spawn=.85+Math.random()*.7}let sp=240*dt;if(keys.w||keys.ArrowUp)player.y-=sp;if(keys.s||keys.ArrowDown)player.y+=sp;if(keys.a||keys.ArrowLeft)player.x-=sp;if(keys.d||keys.ArrowRight)player.x+=sp;player.x=Math.max(30,Math.min(W-30,player.x));player.y=Math.max(H*.56,Math.min(H-55,player.y));if(time<=0)endGame();updateStats()}drawScene(dt);requestAnimationFrame(loop)}
+function endGame(){running=false;$('overlay').style.display='flex';$('overlay').innerHTML=`<div class="panel"><h1>ИСПЫТАНИЕ <span class="gold">ЗАВЕРШЕНО</span></h1><p>Результат: <b class="gold">${score}</b> очков<br>Попадания: <b>${hits}</b> из ${shots}<br>Точность: <b>${shots?Math.round(hits/shots*100):0}%</b></p><button id="start">ИГРАТЬ ЕЩЁ</button></div>`;$('start').onclick=startGame}
+function startGame(){score=hits=shots=0;time=60;targets=[];particles=[];shotsFx=[];spawn=0;running=true;paused=false;$('overlay').style.display='none';updateStats();for(let i=0;i<4;i++)target();canvas.requestPointerLock?.()}
+$('start').onclick=startGame;
+canvas.addEventListener('mousemove',e=>{let r=canvas.getBoundingClientRect();mouse.x=e.clientX-r.left;mouse.y=e.clientY-r.top});
+canvas.addEventListener('mousedown',e=>{if(e.button===0)fire()});
+window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['1','2','3'].includes(e.key)){weapon=+e.key;$('weaponName').textContent=modes[weapon-1].name}if(e.key==='Escape'&&running){paused=!paused;toast(paused?'ПАУЗА':'ПРОДОЛЖАЕМ')}});
+window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+document.addEventListener('pointerlockchange',()=>{});
+requestAnimationFrame(loop);
+</script>
+</body></html>
